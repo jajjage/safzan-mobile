@@ -166,7 +166,11 @@ export async function buildWebAuthnAssertion(
     const result = await Passkey.get({
       challenge: challenge,
       rpId: rpId,
-      allowCredentials: allowCredentials, // Pass the filter to OS
+      allowCredentials: allowCredentials?.map((credential) => ({
+        type: "public-key" as const,
+        id: credential.id,
+        transports: credential.transports as any,
+      })), // Pass the filter to OS
       userVerification: "required",
       timeout: 60000,
     });

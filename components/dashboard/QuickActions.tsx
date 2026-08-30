@@ -1,8 +1,7 @@
 // components/dashboard/QuickActions.tsx
-// Following HOME_PAGE_GUIDE.md specifications
 import { useTheme } from "@/context/ThemeContext";
 import { useRouter } from "expo-router";
-import { Grid, Phone, Receipt, Wifi } from "lucide-react-native";
+import { BadgeCheck, GraduationCap, Grid, Phone, Tv, Wifi, Zap } from "lucide-react-native";
 import React from "react";
 import {
     Pressable,
@@ -32,10 +31,28 @@ const actions: QuickAction[] = [
     route: "/airtime",
   },
   {
-    id: "bills",
-    label: "Pay Bills",
-    Icon: Receipt,
-    route: "/pay-bills",
+    id: "subscription",
+    label: "Call Sub",
+    Icon: BadgeCheck,
+    route: "/subscription",
+  },
+  {
+    id: "electricity",
+    label: "Electricity",
+    Icon: Zap,
+    route: "/electricity",
+  },
+  {
+    id: "cable",
+    label: "Cable TV",
+    Icon: Tv,
+    route: "/cable",
+  },
+  {
+    id: "education",
+    label: "Exam Pins",
+    Icon: GraduationCap,
+    route: "/education",
   },
   {
     id: "more",
@@ -50,7 +67,6 @@ export function QuickActions() {
   const { colors, isDark } = useTheme();
 
   const handlePress = (route: string) => {
-    console.log("Navigate to:", route);
     router.push(route as any);
   };
 
@@ -89,6 +105,7 @@ const styles = StyleSheet.create({
   },
   actionsCard: {
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "space-between",
     borderRadius: 12,
     paddingVertical: 16,
@@ -102,9 +119,10 @@ const styles = StyleSheet.create({
   },
   actionItem: {
     alignItems: "center",
-    flex: 1,
+    width: "22%",
     gap: 8,
-    padding: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 4,
   },
   iconContainer: {
     width: 48,
@@ -120,4 +138,3 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
 });
-

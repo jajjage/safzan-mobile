@@ -1,7 +1,11 @@
+import { useValidateAgentCode } from "@/hooks/useAgent";
 import { useRegister } from "@/hooks/useAuth";
+import { agentService, normalizeAgentCodeValidation } from "@/services/agent.service";
+import { installReferrerService } from "@/services/install-referrer.service";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Link } from "expo-router";
-import React, { useState } from "react";
+import { Link, useLocalSearchParams } from "expo-router";
+import { Briefcase } from "lucide-react-native";
+import React, { useEffect, useMemo, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import {
   Keyboard,
@@ -51,7 +55,7 @@ const registerSchema = z
       .string()
       .min(8, "Password must be at least 8 characters"),
     confirmPassword: z.string(),
-    referralCode: z.string().optional(),
+    agentCode: z.string().optional(),
   })
   .refine((data) => data.password === data.confirmPassword, {
     message: "Passwords do not match",
@@ -64,10 +68,38 @@ export default function RegisterScreen() {
   const { mutate: register, isPending, errorMessage, reset } = useRegister();
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [isValidatingAgentCode, setIsValidatingAgentCode] = useState(false);
+  const [agentCodeMessage, setAgentCodeMessage] = useState<string | null>(null);
+  const [installReferrerAgentCode, setInstallReferrerAgentCode] = useState("");
+  const [hasEditedAgentCode, setHasEditedAgentCode] = useState(false);
+  const params = useLocalSearchParams<{
+    agentCode?: string;
+    code?: string;
+  }>();
+  const initialAgentCode = useMemo(() => {
+    if (hasEditedAgentCode) {
+      return "";
+    }
+
+    const value = params.agentCode || params.code;
+    if (typeof value === "string" && value.trim()) {
+      return value.trim().toUpperCase();
+    }
+    return installReferrerAgentCode;
+  }, [hasEditedAgentCode, params.agentCode, params.code, installReferrerAgentCode]);
+
+  const {
+    data: validationResult,
+    isError: isAgentValidationUnavailable,
+    isLoading: isValidatingInviteAgentCode,
+  } = useValidateAgentCode(initialAgentCode);
 
   const {
     control,
     handleSubmit,
+    clearErrors,
+    setError,
+    setValue,
     formState: { errors, isValid },
   } = useForm<RegisterFormData>({
     resolver: zodResolver(registerSchema),
@@ -77,20 +109,83 @@ export default function RegisterScreen() {
       phoneNumber: "",
       password: "",
       confirmPassword: "",
-      referralCode: "",
+      agentCode: initialAgentCode,
     },
     mode: "onChange",
   });
 
-  const canSubmit = isValid && !isPending;
+  useEffect(() => {
+    const value = params.agentCode || params.code;
+    const code = typeof value === "string" ? value.trim().toUpperCase() : "";
 
-  const onSubmit = (data: RegisterFormData) => {
+    if (code) {
+      setHasEditedAgentCode(false);
+      installReferrerService.setPendingAgentCode(code);
+    }
+  }, [params.agentCode, params.code]);
+
+  useEffect(() => {
+    if (initialAgentCode || hasEditedAgentCode) return;
+
+    let isMounted = true;
+
+    installReferrerService.captureInstallReferrerOnce().then((code) => {
+      if (isMounted && code) {
+        setInstallReferrerAgentCode(code.trim().toUpperCase());
+      }
+    });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [initialAgentCode, hasEditedAgentCode]);
+
+  useEffect(() => {
+    if (initialAgentCode && !hasEditedAgentCode) {
+      setValue("agentCode", initialAgentCode, { shouldValidate: true });
+      setAgentCodeMessage(null);
+    }
+  }, [hasEditedAgentCode, initialAgentCode, setValue]);
+
+  const hasKnownInvalidInviteAgentCode =
+    !!initialAgentCode && validationResult?.valid === false && !hasEditedAgentCode;
+
+  const canSubmit =
+    isValid &&
+    !isPending &&
+    !isValidatingAgentCode &&
+    !isValidatingInviteAgentCode &&
+    !hasKnownInvalidInviteAgentCode;
+
+  const onSubmit = async (data: RegisterFormData) => {
+    const normalizedAgentCode = data.agentCode?.trim().toUpperCase();
+    if (normalizedAgentCode) {
+      try {
+        setIsValidatingAgentCode(true);
+        const response = await agentService.validateAgentCode(normalizedAgentCode);
+        const validation = normalizeAgentCodeValidation(response);
+        if (!validation.valid) {
+          setError("agentCode", { message: validation.message || "Invalid agent code" });
+          return;
+        }
+      } catch (error: any) {
+        setError("agentCode", {
+          message:
+            error?.response?.data?.message ||
+            "Could not validate this agent code. Please try again.",
+        });
+        return;
+      } finally {
+        setIsValidatingAgentCode(false);
+      }
+    }
+
     register({
       fullName: data.fullName,
       email: data.email,
       phoneNumber: data.phoneNumber,
       password: data.password,
-      referralCode: data.referralCode || undefined,
+      agentCode: normalizedAgentCode || undefined,
     });
   };
 
@@ -129,6 +224,37 @@ export default function RegisterScreen() {
                     Enter your information to create an account
                   </Text>
                 </VStack>
+
+                {/* Agent Info Banner */}
+                {initialAgentCode && !hasEditedAgentCode && (
+                  <VStack space="sm" className="bg-primary-50 border border-primary-200 rounded-lg p-4">
+                    <HStack space="md" className="items-center">
+                      <Briefcase size={20} color="#275430" />
+                      <VStack space="xs" className="flex-1">
+                        {isValidatingInviteAgentCode ? (
+                          <Text className="text-primary-700">Verifying agent code...</Text>
+                        ) : validationResult?.valid ? (
+                          <>
+                            <Text className="text-primary-700 font-semibold">Agent Code Verified!</Text>
+                            <Text className="text-primary-600 text-sm">
+                              You're signing up under agent {validationResult.referrerName}
+                            </Text>
+                          </>
+                        ) : validationResult?.valid === false ? (
+                          <Text className="text-error-700 text-sm">
+                            Invalid agent code. You can enter another code below.
+                          </Text>
+                        ) : isAgentValidationUnavailable ? (
+                          <Text className="text-typography-600 text-sm">
+                            We couldn't verify this code right now. We'll check again before signup.
+                          </Text>
+                        ) : (
+                          <Text className="text-primary-700">Waiting to verify agent code...</Text>
+                        )}
+                      </VStack>
+                    </HStack>
+                  </VStack>
+                )}
 
                 {/* API Error Alert */}
                 {errorMessage && (
@@ -311,45 +437,60 @@ export default function RegisterScreen() {
                   )}
                 </FormControl>
 
-                {/* Referral Code Field (Optional) */}
-                {/* <FormControl isInvalid={!!errors.referralCode}>
-                  <FormControlLabel className="mb-2">
-                    <FormControlLabelText className="text-typography-700 font-medium">
-                      Referral Code (Optional)
-                    </FormControlLabelText>
-                  </FormControlLabel>
-                  <Controller
-                    control={control}
-                    name="referralCode"
-                    render={({ field: { onChange, onBlur, value } }) => (
-                      <Input variant="outline" size="xl" className="bg-background-0 rounded-xl">
-                        <InputField
-                          placeholder="E.g. ABC123"
-                          autoCapitalize="characters"
-                          onBlur={onBlur}
-                          onChangeText={onChange}
-                          value={value}
-                          className="text-typography-900"
-                          placeholderTextColor="#9CA3AF"
-                        />
-                      </Input>
+                {/* Agent Code Field (Optional) */}
+                {(!initialAgentCode || hasKnownInvalidInviteAgentCode || hasEditedAgentCode) && (
+                  <FormControl isInvalid={!!errors.agentCode}>
+                    <FormControlLabel className="mb-2">
+                      <FormControlLabelText className="text-typography-700 font-medium">
+                        Agent Code (Optional)
+                      </FormControlLabelText>
+                    </FormControlLabel>
+                    <Controller
+                      control={control}
+                      name="agentCode"
+                      render={({ field: { onChange, onBlur, value } }) => (
+                        <Input variant="outline" size="xl" className="bg-background-0 rounded-xl">
+                          <InputField
+                            placeholder="Optional"
+                            autoCapitalize="characters"
+                            onBlur={onBlur}
+                            onChangeText={(nextValue) => {
+                              const normalized = nextValue.toUpperCase();
+                              setHasEditedAgentCode(true);
+                              setInstallReferrerAgentCode("");
+                              setAgentCodeMessage(null);
+                              clearErrors("agentCode");
+                              onChange(normalized);
+                            }}
+                            value={value}
+                            className="text-typography-900"
+                            placeholderTextColor="#9CA3AF"
+                          />
+                        </Input>
+                      )}
+                    />
+                    {agentCodeMessage && !errors.agentCode && (
+                      <Text size="xs" className="mt-1 text-typography-500">
+                        {agentCodeMessage}
+                      </Text>
                     )}
-                  />
-                  {errors.referralCode && (
-                    <FormControlError className="mt-1">
-                      <FormControlErrorText>{errors.referralCode.message}</FormControlErrorText>
-                    </FormControlError>
-                  )}
-                </FormControl> */}
+                    {errors.agentCode && (
+                      <FormControlError className="mt-1">
+                        <FormControlErrorText>{errors.agentCode.message}</FormControlErrorText>
+                      </FormControlError>
+                    )}
+                  </FormControl>
+                )}
 
                 {/* Register Button */}
                 <Button
                   size="xl"
                   onPress={handleSubmit(onSubmit)}
                   isDisabled={!canSubmit}
-                  className={`mt-2 rounded-xl bg-primary-500 ${!canSubmit ? 'opacity-60' : ''}`}
+                  className="mt-2 rounded-xl bg-primary-500"
+                  style={{ opacity: canSubmit ? 1 : 0.6 }}
                 >
-                  {isPending ? (
+                  {isPending || isValidatingAgentCode ? (
                     <ButtonSpinner color="white" />
                   ) : (
                     <ButtonText className="text-white">

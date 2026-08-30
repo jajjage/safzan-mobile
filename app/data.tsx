@@ -50,8 +50,8 @@ import {
   isValidNigerianPhone,
   normalizePhoneNumber,
 } from "@/lib/detectNetwork";
-import { calculateFinalPrice } from "@/lib/price-calculator";
-import { Product } from "@/types/product.types";
+import { calculateFinalPrice, getResolvedProductPrice } from "@/lib/price-calculator";
+import { Product, ProductCategory } from "@/types/product.types";
 import { getUserFriendlyError } from "@/utils/errors";
 
 const { width } = Dimensions.get("window");
@@ -59,10 +59,25 @@ const NUM_COLUMNS = 2;
 const CARD_GAP = 12;
 const CARD_WIDTH = (width - 32 - CARD_GAP) / NUM_COLUMNS;
 
-export default function DataScreen() {
+type ProductPurchaseScreenProps = {
+  productType?: string;
+  title?: string;
+  returnRoute?: string;
+  processingMessage?: string;
+  EmptyIcon?: React.ComponentType<{ size: number; color: string }>;
+};
+
+export function ProductPurchaseScreen({
+  productType = "data",
+  title = "Data Plans",
+  returnRoute = "/data",
+  processingMessage = "Processing your data purchase...",
+  EmptyIcon = Wifi,
+}: ProductPurchaseScreenProps) {
   const { colors, isDark } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const showCategories = productType === "data";
 
   // === STATE PER GUIDE SECTION 4 ===
   // Shared
@@ -89,7 +104,7 @@ export default function DataScreen() {
 
   // === HOOKS ===
   const { data: productsData, isLoading: productsLoading } = useProducts({
-    productType: "data",
+    productType,
     isActive: true,
   });
   const { data: categories = [], isLoading: categoriesLoading } = useCategories();
@@ -101,14 +116,12 @@ export default function DataScreen() {
   const { authenticate, checkBiometricSupport } = useBiometricAuth();
   const { processPayment, submitPIN, reset: resetPaymentFlow, isLoading: isPaymentProcessing, currentStep: paymentStep, error: paymentError } = useCompletePaymentFlow({
     onSuccess: (transactionId) => {
-
       setLastTransactionId(transactionId);
       setLastErrorMessage(null);
       setCheckoutMode("success");
       checkoutSheetRef.current?.expand();
     },
     onError: (error) => {
-
       setLastErrorMessage(error);
       setCheckoutMode("failed");
       checkoutSheetRef.current?.expand();
@@ -136,7 +149,6 @@ export default function DataScreen() {
 
     productsData.products.forEach((p: Product) => {
       if (p.operator && p.operator.name) {
-        // Ensure strictly typed slug
         const rawName = p.operator.name.toLowerCase();
         let slug: NetworkProvider;
         
@@ -144,23 +156,21 @@ export default function DataScreen() {
         else if (rawName.includes("glo")) slug = "glo";
         else if (rawName.includes("airtel")) slug = "airtel";
         else if (rawName.includes("9mobile") || rawName.includes("etisalat")) slug = "9mobile";
-        else return; // Skip unknown operators
+        else return;
 
         if (!uniqueNetworks.has(slug)) {
-          // Use API data, fallback to local constant for color/logo if missing
           const localInfo = NETWORK_PROVIDERS[slug];
           uniqueNetworks.set(slug, {
             name: p.operator.name,
             slug: slug,
             color: localInfo?.color || "#000000",
             logoUrl: p.operator.logoUrl || localInfo?.logoUrl,
-            logo: localInfo?.logo || p.operator.logoUrl // Prioritize local asset
+            logo: localInfo?.logo || p.operator.logoUrl
           });
         }
       }
     });
 
-    // Sort: MTN first, then alphabetical
     return Array.from(uniqueNetworks.values()).sort((a, b) => {
       if (a.slug === "mtn") return -1;
       if (b.slug === "mtn") return 1;
@@ -175,22 +185,68 @@ export default function DataScreen() {
     }
   }, [networks, selectedNetwork]);
 
-  // Auto-select first category from DB on load
-  useEffect(() => {
-    if (!selectedCategory && categories.length > 0) {
-      setSelectedCategory(categories[0].slug);
-    }
-  }, [categories, selectedCategory]);
+  // === CATEGORY FILTERING BY SELECTED NETWORK & PRODUCT AVAILABILITY ===
+  const visibleCategories = useMemo(() => {
+    if (!categories.length) return [];
+    if (!productsData?.products?.length) return categories;
 
-  // === PRODUCT FILTERING (GUIDE SECTION 4 - FLOW 2) ===
+    const productsForNetwork = productsData.products.filter((p: Product) => {
+      if (p.productType?.toLowerCase() !== productType?.toLowerCase()) return false;
+      if (p.isActive === false) return false;
+
+      if (selectedNetwork) {
+        const pOpName = p.operator?.name?.toLowerCase() || "";
+        const opSlug = selectedNetwork.toLowerCase();
+
+        let matches = false;
+        if (opSlug === "9mobile") {
+          matches = pOpName.includes("9mobile") || pOpName.includes("etisalat");
+        } else {
+          matches = pOpName.includes(opSlug);
+        }
+        if (!matches) return false;
+      }
+      return true;
+    });
+
+    const activeCategoryIdentifiers = new Set<string>();
+    productsForNetwork.forEach((p: Product) => {
+      if (p.category?.slug) activeCategoryIdentifiers.add(p.category.slug.toLowerCase());
+      if (p.category?.name) activeCategoryIdentifiers.add(p.category.name.toLowerCase());
+      if (p.categoryId) activeCategoryIdentifiers.add(p.categoryId.toLowerCase());
+    });
+
+    const filtered = categories.filter((c: ProductCategory) =>
+      activeCategoryIdentifiers.has(c.slug.toLowerCase()) ||
+      activeCategoryIdentifiers.has(c.name.toLowerCase()) ||
+      activeCategoryIdentifiers.has(c.id.toLowerCase())
+    );
+
+    return filtered.length > 0 ? filtered : categories;
+  }, [categories, productsData, productType, selectedNetwork]);
+
+  useEffect(() => {
+    if (showCategories && visibleCategories.length > 0) {
+      const isCurrentValid = visibleCategories.some(
+        (c) =>
+          c.slug.toLowerCase() === selectedCategory?.toLowerCase() ||
+          c.id.toLowerCase() === selectedCategory?.toLowerCase()
+      );
+      if (!selectedCategory || !isCurrentValid) {
+        setSelectedCategory(visibleCategories[0].slug);
+      }
+    }
+  }, [visibleCategories, selectedCategory, showCategories]);
+
+  // === PRODUCT FILTERING ===
   const filteredProducts = useMemo(() => {
     if (!productsData?.products) return [];
 
-    let products = productsData.products;
+    let products = productsData.products.filter(
+      (product: Product) => product.productType === productType
+    );
 
-    // Step 1: Filter by selected network
     if (selectedNetwork) {
-      // Find the specific operator name for this network from our derived list
       const operatorInfo = networks.find(n => n.slug === selectedNetwork);
       
       if (operatorInfo) {
@@ -200,15 +256,14 @@ export default function DataScreen() {
       }
     }
 
-    // Step 2: Filter by selected category
-      if (selectedCategory) {
-        products = products.filter(
-          (p: Product) =>
-            p.category?.slug?.toLowerCase() === (selectedCategory ?? "").toLowerCase()
-        );
-      }
+    if (showCategories && selectedCategory) {
+      products = products.filter(
+        (p: Product) =>
+          p.category?.slug?.toLowerCase() ===
+          (selectedCategory ?? "").toLowerCase()
+      );
+    }
 
-    // Step 3: Deduplication by product ID
     const seen = new Set<string>();
     products = products.filter((p: Product) => {
       if (seen.has(p.id)) return false;
@@ -216,7 +271,6 @@ export default function DataScreen() {
       return true;
     });
 
-    // Sort by denomination amount (small to large)
     products = products.sort((a, b) => {
       const aAmount = parseFloat(a.denomAmount || "0");
       const bAmount = parseFloat(b.denomAmount || "0");
@@ -224,9 +278,8 @@ export default function DataScreen() {
     });
 
     return products;
-  }, [productsData, selectedNetwork, selectedCategory]);
+  }, [productsData, productType, selectedNetwork, selectedCategory, showCategories, networks]);
 
-  // Get markup percent for a product
   const getMarkupPercent = useCallback(
     (product: Product) => {
       if (!product?.supplierOffers?.[0]) return 0;
@@ -236,7 +289,6 @@ export default function DataScreen() {
     [markupMap]
   );
 
-  // Check if user is eligible for an offer
   const isEligibleForOffer = useCallback(
     (product: Product) => {
       if (!product.activeOffer?.id) return false;
@@ -245,25 +297,16 @@ export default function DataScreen() {
     [eligibleIds]
   );
 
-  // Calculate display price for a product - SIMPLIFIED (no markup)
-  // Priority: discountedPrice from backend > offer calculation > base price
   const getDisplayPrice = useCallback(
     (product: Product) => {
-      // If backend provides discountedPrice, use it directly
-      // This ensures consistency with ProductCard display
       if (product.discountedPrice !== undefined && product.discountedPrice !== null && product.discountedPrice > 0) {
         return product.discountedPrice;
       }
 
-      const faceValue = parseFloat(product.denomAmount || "0");
-      const supplierPrice = product.supplierOffers?.[0]?.supplierPrice
-        ? parseFloat(product.supplierOffers[0].supplierPrice.toString())
-        : 0;
+      const basePrice = getResolvedProductPrice(product);
 
-      // Use the max of faceValue and supplierPrice, or just faceValue if supplier is 0
-      let sellingPrice = Math.max(faceValue, supplierPrice > 0 ? supplierPrice : faceValue);
+      let sellingPrice = basePrice;
 
-      // Apply discount if eligible (fallback for products without discountedPrice)
       if (product.activeOffer && isEligibleForOffer(product)) {
         const { discountType, discountValue } = product.activeOffer;
         if (discountType === "percentage") {
@@ -278,17 +321,15 @@ export default function DataScreen() {
     [isEligibleForOffer]
   );
 
-  // === HANDLERS ===
   const handleNetworkDetected = useCallback(
     (network: NetworkProvider | null) => {
-      setDetectedNetwork(network); // Updates state
+      setDetectedNetwork(network);
 
       if (network) {
-        // Smart Switch: If detected network exists in our available networks list, select it
         const isAvailable = networks.some(n => n.slug === network);
         if (isAvailable && selectedNetwork !== network) {
           setSelectedNetwork(network);
-          setSelectedProduct(null); // Reset product
+          setSelectedProduct(null);
           Haptics.selectionAsync();
         }
       }
@@ -299,13 +340,13 @@ export default function DataScreen() {
   const handleNetworkSelect = useCallback((network: NetworkProvider) => {
     Haptics.selectionAsync();
     setSelectedNetwork(network);
-    setSelectedProduct(null); // Reset product on network change
+    setSelectedProduct(null);
   }, []);
 
   const handleCategorySelect = useCallback((category: string) => {
     Haptics.selectionAsync();
     setSelectedCategory(category);
-    setSelectedProduct(null); // Reset product on category change
+    setSelectedProduct(null);
   }, []);
 
   const handleProductSelect = useCallback((product: Product) => {
@@ -313,7 +354,6 @@ export default function DataScreen() {
     setSelectedProduct(product);
   }, []);
 
-  // Proceed to checkout
   const handleProceedToCheckout = useCallback(() => {
     if (!isPhoneValid || !selectedNetwork || !selectedProduct) return;
     Haptics.selectionAsync();
@@ -321,21 +361,15 @@ export default function DataScreen() {
     checkoutSheetRef.current?.expand();
   }, [isPhoneValid, selectedNetwork, selectedProduct]);
 
-  // === PAYMENT WATERFALL (GUIDE SECTION 4) ===
   const handleConfirmPayment = useCallback(async () => {
     if (!selectedProduct || !normalizedPhone) return;
 
     try {
-
-
-      // Get markup for this product
       const supplierId = selectedProduct.supplierOffers?.[0]?.supplierId || "";
       const markup = markupMap.get(supplierId) || 0;
 
-      // Close checkout modal
       checkoutSheetRef.current?.close();
 
-      // Initiate payment flow (handles biometric → PIN → transaction)
       const result = await processPayment({
         product: selectedProduct,
         phoneNumber: normalizedPhone,
@@ -346,7 +380,6 @@ export default function DataScreen() {
 
       if (result.success) return;
 
-      // If biometric failed or PIN required, show PIN modal
       if (result.error?.includes("PIN")) {
         setPendingPaymentData({
           product: selectedProduct,
@@ -356,13 +389,11 @@ export default function DataScreen() {
         });
         setShowPinModal(true);
       } else {
-        // Handle validation errors (e.g. Insufficient Balance) or other failures
         setLastErrorMessage(getUserFriendlyError(result.error || "Payment failed"));
         setCheckoutMode("failed");
         checkoutSheetRef.current?.expand();
       }
     } catch (error) {
-
       const errorMsg = error instanceof Error ? error.message : "Payment processing failed";
       setLastErrorMessage(getUserFriendlyError(errorMsg));
       setCheckoutMode("failed");
@@ -374,10 +405,8 @@ export default function DataScreen() {
     async (pin: string) => {
       if (!pendingPaymentData) return;
       try {
-        setPinError(undefined); // Clear previous error
+        setPinError(undefined);
 
-
-        // Submit PIN through the complete payment flow
         const result = await submitPIN({
           product: pendingPaymentData.product,
           phoneNumber: pendingPaymentData.phoneNumber,
@@ -388,43 +417,30 @@ export default function DataScreen() {
         });
 
         if (!result.success) {
-          // Show error in PIN modal instead of closing it
           const friendlyError = getUserFriendlyError(result.error || "PIN verification failed");
           setPinError(friendlyError);
-          // Keep modal open so user can retry
         } else {
-          // Success - close modal
           setShowPinModal(false);
           setPinError(undefined);
         }
       } catch (error) {
-
         const errorMsg = error instanceof Error ? error.message : "PIN submission failed";
         const friendlyError = getUserFriendlyError(errorMsg);
         setPinError(friendlyError);
-        // Keep modal open so user can retry
       }
     },
     [pendingPaymentData, submitPIN, cashbackBalance]
   );
 
-  // Retry after failure
   const handleRetry = useCallback(() => {
     setCheckoutMode("checkout");
   }, []);
 
-  // Close and reset
   const handleClose = useCallback(() => {
     checkoutSheetRef.current?.close();
     if (checkoutMode === "success") {
-      // Reset form after success
-      // Reset form after success - Keep phone/network for easier repeat transactions
-      // setPhoneNumber("");
-      // setSelectedNetwork(null); 
-      // setDetectedNetwork(null);
       setSelectedProduct(null);
       
-      // Check if user wants auto-redirect
       const prefs = require("@/hooks/useAppPreferences").getAppPreferences();
       if (prefs.autoRedirectAfterPurchase) {
         setTimeout(() => {
@@ -434,7 +450,6 @@ export default function DataScreen() {
     }
   }, [checkoutMode, router]);
 
-  // === CHECKOUT DATA ===
   const checkoutData: CheckoutData | null =
     selectedProduct && selectedNetwork
       ? (() => {
@@ -449,10 +464,9 @@ export default function DataScreen() {
 
           return {
             productName: selectedProduct.name,
+            productType: selectedProduct.productType,
             recipientPhone: normalizedPhone,
-            // Use finalSellingPrice (after offer discount) as the display amount
             amount: priceDetails.finalSellingPrice,
-            // Only show originalAmount (strikethrough) if there's an offer discount
             originalAmount: priceDetails.hasOfferDiscount 
               ? priceDetails.baseSellingPrice 
               : undefined,
@@ -470,7 +484,6 @@ export default function DataScreen() {
 
   const canProceed = isPhoneValid && selectedNetwork && selectedProduct;
 
-  // Optimize rendering with React.memo
   const MemoizedProductItem = React.memo(
     ({ item, isSelected, onSelect, markupPercent, isEligible, isGuest }: any) => (
       <View style={{ width: CARD_WIDTH }}>
@@ -512,7 +525,7 @@ export default function DataScreen() {
       <Stack.Screen
         options={{
           headerShown: true,
-          title: "Data Plans", // Updated to match screenshot
+          title,
           headerStyle: { backgroundColor: colors.background },
           headerTintColor: colors.foreground,
           headerLeft: () => (
@@ -531,8 +544,6 @@ export default function DataScreen() {
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         keyboardVerticalOffset={100}
       >
-
-
         {/* Phone Number Input */}
         <View style={styles.section}>
           <NetworkDetectorInput
@@ -559,13 +570,14 @@ export default function DataScreen() {
         />
 
         {/* Category Tabs */}
-        <CategoryTabs
-          categories={categories}
-          selectedCategory={selectedCategory}
-          onSelect={handleCategorySelect}
-          isLoading={categoriesLoading}
-        />
-
+        {showCategories && (
+          <CategoryTabs
+            categories={visibleCategories}
+            selectedCategory={selectedCategory}
+            onSelect={handleCategorySelect}
+            isLoading={categoriesLoading}
+          />
+        )}
         {/* Product Grid */}
         <View style={styles.flex}>
           {productsLoading ? (
@@ -577,7 +589,7 @@ export default function DataScreen() {
             </View>
           ) : filteredProducts.length === 0 ? (
             <View style={styles.emptyContainer}>
-              <Wifi size={48} color={colors.textDisabled} />
+              <EmptyIcon size={48} color={colors.textDisabled} />
               <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
                 {selectedNetwork
                   ? "No plans found for this network"
@@ -662,15 +674,19 @@ export default function DataScreen() {
         }}
         isLoading={isTopupPending}
         error={pinError}
-        returnRoute="/data"
+        returnRoute={returnRoute}
       />
 
       <LoadingOverlay
         visible={isPaymentProcessing}
-        message="Processing your data purchase..."
+        message={processingMessage}
       />
     </View>
   );
+}
+
+export default function DataScreen() {
+  return <ProductPurchaseScreen />;
 }
 
 const styles = StyleSheet.create({
