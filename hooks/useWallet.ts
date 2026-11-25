@@ -62,10 +62,10 @@ export const useTransactions = (params?: GetTransactionsParams) => {
       queryClient.invalidateQueries({ queryKey: userKeys.profile() });
       return result;
     },
-    staleTime: 1000 * 60 * 1, // 1 minute
+    staleTime: 1000 * 60 * 2, // 2 minutes
     retry: 2,
-    refetchOnWindowFocus: true,
-    refetchInterval: 30000,
+    refetchOnWindowFocus: false,
+    refetchInterval: 1000 * 60 * 2,
     select: (data) => data.data.transactions,
     enabled: true,
   });

@@ -15,8 +15,8 @@ export function useNotifications(enabled = true) {
   return useQuery({
     queryKey: notificationsKeys.list(),
     queryFn: () => notificationsService.getNotifications(),
-    staleTime: 30 * 1000, // 30 seconds
-    refetchOnWindowFocus: true,
+    staleTime: 60 * 1000,
+    refetchOnWindowFocus: false,
     enabled,
   });
 }

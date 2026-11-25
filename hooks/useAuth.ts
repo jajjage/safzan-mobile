@@ -177,7 +177,9 @@ export function useAuth() {
     isAuthenticated,
     isAdmin,
     isSessionExpired,
-    isLoading: hasToken === null || isLoading || query.isLoading,
+    // Render immediately from the securely cached user while the profile
+    // refresh runs in the background. Only block when no cached user exists.
+    isLoading: hasToken === null || isLoading || (!user && query.isLoading),
     isError: query.isError,
     refetch: query.refetch,
     isLocalBiometricSetup,

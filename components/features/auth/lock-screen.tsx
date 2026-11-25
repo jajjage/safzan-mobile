@@ -45,7 +45,9 @@ export const LockScreen: React.FC<LockScreenProps> = ({ onUnlock }) => {
   const [isVerifyingPasscode, setIsVerifyingPasscode] = useState(false);
   const [canUseBiometrics, setCanUseBiometrics] = useState(true);
   const passcodeRef = useRef<TextInput>(null);
+  const passcodeSubmitInFlight = useRef(false);
   const hasAttemptedInitialBiometric = useRef(false);
+  const PASSCODE_LENGTH = 6;
 
   const {
     startVerification,
@@ -105,23 +107,32 @@ export const LockScreen: React.FC<LockScreenProps> = ({ onUnlock }) => {
   }, [handleTriggerBiometric]);
 
   // Passcode submission handler
-  const handlePasscodeSubmit = async () => {
-    if (passcode.length !== 6 || isVerifyingPasscode) return;
+  const handlePasscodeSubmit = useCallback(async (candidate = passcode) => {
+    if (candidate.length !== PASSCODE_LENGTH || passcodeSubmitInFlight.current) return;
+
+    passcodeSubmitInFlight.current = true;
     setIsVerifyingPasscode(true);
     setVerificationError(null);
 
     try {
-      await verifyPasscode.mutateAsync({ passcode, intent: 'unlock' });
+      await verifyPasscode.mutateAsync({ passcode: candidate, intent: 'unlock' });
       onUnlock();
     } catch (error) {
       setVerificationError('Invalid passcode. Please try again.');
       setPasscode('');
     } finally {
+      passcodeSubmitInFlight.current = false;
       setIsVerifyingPasscode(false);
     }
-  };
+  }, [onUnlock, passcode, setVerificationError, verifyPasscode]);
 
-  const PASSCODE_LENGTH = 6;
+  // Submit as soon as the sixth digit is received; the user should not need
+  // to press a second button after entering a complete passcode.
+  useEffect(() => {
+    if (activeMode !== 'passcode' || passcode.length !== PASSCODE_LENGTH) return;
+    void handlePasscodeSubmit(passcode);
+  }, [activeMode, handlePasscodeSubmit, passcode]);
+
   const digitsArray = Array.from({ length: PASSCODE_LENGTH });
 
   const renderBiometricIcon = (size = 44) => {
@@ -395,7 +406,7 @@ export const LockScreen: React.FC<LockScreenProps> = ({ onUnlock }) => {
                       }}
                       editable={!isVerifyingPasscode}
                       caretHidden={true}
-                      onSubmitEditing={handlePasscodeSubmit}
+                      onSubmitEditing={() => void handlePasscodeSubmit()}
                       returnKeyType="done"
                     />
                   </Pressable>
@@ -424,7 +435,7 @@ export const LockScreen: React.FC<LockScreenProps> = ({ onUnlock }) => {
 
                   {/* Unlock Passcode Button */}
                   <Pressable
-                    onPress={handlePasscodeSubmit}
+                    onPress={() => void handlePasscodeSubmit()}
                     disabled={passcode.length !== PASSCODE_LENGTH || isVerifyingPasscode}
                     style={({ pressed }) => [
                       styles.primaryButton,

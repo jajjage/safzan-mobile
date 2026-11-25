@@ -12,8 +12,9 @@ export function useUnreadNotificationCount() {
       const response = await notificationsService.unreadNotificationsCount();
       return response.data?.unreadCount ?? 0;
     },
-    staleTime: 10 * 1000, // 10 seconds
-    refetchInterval: 30 * 1000, // Poll every 30 seconds
+    staleTime: 30 * 1000,
+    refetchOnWindowFocus: false,
+    refetchInterval: 60 * 1000,
   });
 
   return {
