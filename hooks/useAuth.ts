@@ -18,6 +18,8 @@ export const authKeys = {
   currentUser: () => [...authKeys.all, "current-user"] as const,
 };
 
+const AUTH_TOKEN_CHECK_TIMEOUT_MS = 4000;
+
 const getProfileErrorMessage = (error: AxiosError<any>) => {
   const message = error.response?.data?.message || error.response?.data?.error || error.message || "";
   return Array.isArray(message) ? message.join(" ") : String(message);
@@ -71,22 +73,33 @@ export function useAuth() {
   }, [markSessionAsExpired, queryClient]);
 
   useEffect(() => {
-    const checkToken = async () => {
-      const accessToken = await tokenStorage.getAccessToken();
-      const refreshToken = await tokenStorage.getRefreshToken();
-      
-      // CRITICAL: Both tokens missing = logged out state
-      const canAuthenticate = !!accessToken || !!refreshToken;
-      setHasToken(canAuthenticate);
-      
-      if (!canAuthenticate) {
-        // If no tokens, clear user immediately
+    const timeoutId = setTimeout(() => {
+      console.warn('[useAuth] Token check timed out; showing auth routes');
+      setHasToken(false);
+      setIsLoading(false);
+    }, AUTH_TOKEN_CHECK_TIMEOUT_MS);
 
-        setUser(null);
-        setIsLoading(false);
+    const checkToken = async () => {
+      try {
+        const accessToken = await tokenStorage.getAccessToken();
+        const refreshToken = await tokenStorage.getRefreshToken();
+
+        // CRITICAL: Both tokens missing = logged out state
+        const canAuthenticate = !!accessToken || !!refreshToken;
+        setHasToken(canAuthenticate);
+
+        if (!canAuthenticate) {
+          // If no tokens, clear user immediately
+          setUser(null);
+          setIsLoading(false);
+        }
+      } finally {
+        clearTimeout(timeoutId);
       }
     };
+
     checkToken();
+    return () => clearTimeout(timeoutId);
   }, [setUser, setIsLoading]);
 
   // Fetch user profile - this determines if user is authenticated
@@ -166,6 +179,7 @@ export function useAuth() {
 
   // isAuthenticated check as per MOBILE_AUTH_STATE_GUIDE.md
   const isAuthenticated = 
+    hasToken === true &&
     user !== null && 
     !isSessionExpired && 
     user.isSuspended === false;
@@ -177,9 +191,9 @@ export function useAuth() {
     isAuthenticated,
     isAdmin,
     isSessionExpired,
-    // Render immediately from the securely cached user while the profile
-    // refresh runs in the background. Only block when no cached user exists.
-    isLoading: hasToken === null || isLoading || (!user && query.isLoading),
+    // Never block the auth routes on the profile request. Cached users render
+    // immediately, while missing/invalid sessions fall through to login.
+    isLoading: hasToken === null || isLoading,
     isError: query.isError,
     refetch: query.refetch,
     isLocalBiometricSetup,

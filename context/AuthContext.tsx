@@ -25,6 +25,7 @@ interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
+const AUTH_INIT_TIMEOUT_MS = 4000;
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUserState] = useState<User | null>(null);
@@ -35,6 +36,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Load user from SecureStore on mount
   // CRITICAL: Also verify tokens exist - if tokens are missing, don't restore user
   useEffect(() => {
+    const timeoutId = setTimeout(() => {
+      console.warn('[AuthContext] Initialization timed out; allowing auth routes to render');
+      setIsLoading(false);
+    }, AUTH_INIT_TIMEOUT_MS);
+
     const loadUser = async () => {
       try {
         // Check if tokens exist first
@@ -65,16 +71,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         console.error("Failed to load user from storage", error);
         setUserState(null);
       } finally {
+        clearTimeout(timeoutId);
         setIsLoading(false);
       }
     };
     loadUser();
+
+    return () => clearTimeout(timeoutId);
   }, []);
 
   // Wrapper to save to SecureStore when setting user
   const setUser = async (newUser: User | null) => {
     setUserState(newUser);
-    setIsSessionExpired(false); // Reset session expired flag on new login
+    // A cleared user must not leave the profile query enabled with stale
+    // tokens; a later login resets this flag.
+    setIsSessionExpired(newUser === null);
     
     if (newUser) {
       try {
