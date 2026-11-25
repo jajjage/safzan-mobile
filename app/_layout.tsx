@@ -172,26 +172,7 @@ function RootLayoutNav() {
               <AppInitializer />
               <StatusBar style={isDark ? 'light' : 'dark'} />
               <NavThemeProvider value={isDark ? SafzanDarkTheme : SafzanLightTheme}>
-                <Stack screenOptions={{ animation: 'slide_from_right' }}>
-                  <Stack.Screen name="index" options={{ headerShown: false }} />
-                  <Stack.Screen name="(setup)" options={{ headerShown: false }} />
-                  <Stack.Screen name="(onboarding)" options={{ headerShown: false }} />
-                  <Stack.Screen name="(auth)" options={{ headerShown: false }} />
-                  <Stack.Screen name="(tabs)" options={{ headerShown: false, animation: 'none' }} />
-                  <Stack.Screen name="transactions" options={{ headerShown: false }} />
-                  <Stack.Screen name="notifications" options={{ headerShown: false }} />
-                  <Stack.Screen name="airtime" options={{ headerShown: false }} />
-                  <Stack.Screen name="data" options={{ headerShown: false }} />
-                  <Stack.Screen name="subscription" options={{ headerShown: false }} />
-                  <Stack.Screen name="pay-bills" options={{ headerShown: false }} />
-                  <Stack.Screen name="electricity" options={{ headerShown: false }} />
-                  <Stack.Screen name="cable" options={{ headerShown: false }} />
-                  <Stack.Screen name="education" options={{ headerShown: false }} />
-                  <Stack.Screen name="agent-customers" options={{ headerShown: false }} />
-                  <Stack.Screen name="agent-bank-withdrawals" options={{ headerShown: false }} />
-                  <Stack.Screen name="more-services" options={{ headerShown: false }} />
-                  <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
-                </Stack>
+                <AppNavigator />
                 <Toaster />
               </NavThemeProvider>
             </SoftLockProvider>
@@ -199,5 +180,34 @@ function RootLayoutNav() {
         </QueryClientProvider>
       </GluestackUIProvider>
     </GestureHandlerRootView>
+  );
+}
+
+function AppNavigator() {
+  const { user } = useAuthContext();
+
+  // Reset the native navigation tree when auth state changes. This guarantees
+  // that authenticated tabs cannot remain mounted behind the login screen.
+  return (
+    <Stack key={user ? 'authenticated' : 'anonymous'} screenOptions={{ animation: 'slide_from_right' }}>
+      <Stack.Screen name="index" options={{ headerShown: false }} />
+      <Stack.Screen name="(setup)" options={{ headerShown: false }} />
+      <Stack.Screen name="(onboarding)" options={{ headerShown: false }} />
+      <Stack.Screen name="(auth)" options={{ headerShown: false }} />
+      <Stack.Screen name="(tabs)" options={{ headerShown: false, animation: 'none' }} />
+      <Stack.Screen name="transactions" options={{ headerShown: false }} />
+      <Stack.Screen name="notifications" options={{ headerShown: false }} />
+      <Stack.Screen name="airtime" options={{ headerShown: false }} />
+      <Stack.Screen name="data" options={{ headerShown: false }} />
+      <Stack.Screen name="subscription" options={{ headerShown: false }} />
+      <Stack.Screen name="pay-bills" options={{ headerShown: false }} />
+      <Stack.Screen name="electricity" options={{ headerShown: false }} />
+      <Stack.Screen name="cable" options={{ headerShown: false }} />
+      <Stack.Screen name="education" options={{ headerShown: false }} />
+      <Stack.Screen name="agent-customers" options={{ headerShown: false }} />
+      <Stack.Screen name="agent-bank-withdrawals" options={{ headerShown: false }} />
+      <Stack.Screen name="more-services" options={{ headerShown: false }} />
+      <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
+    </Stack>
   );
 }

@@ -295,7 +295,7 @@ export function useLogin() {
 // ============================================================================
 
 export function useLogout() {
-  const { setUser } = useAuthContext();
+  const { clearSession } = useAuthContext();
   const queryClient = useQueryClient();
 
   return useMutation({
@@ -303,8 +303,9 @@ export function useLogout() {
     // Logout is a local state transition first. The server request is best
     // effort and must not leave the user staring at an unresponsive screen.
     onMutate: () => {
-      setUser(null);
+      clearSession();
       queryClient.clear();
+      router.dismissAll();
       router.replace("/(auth)/login");
     },
   });

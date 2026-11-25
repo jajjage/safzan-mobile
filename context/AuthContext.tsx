@@ -15,6 +15,7 @@ import React, { ReactNode, createContext, useContext, useEffect, useState } from
 interface AuthContextType {
   user: User | null;
   setUser: (user: User | null) => void;
+  clearSession: () => void;
   updateUser: (updates: Partial<User>) => void;
   isLoading: boolean;
   setIsLoading: (loading: boolean) => void;
@@ -122,6 +123,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  // Synchronous auth-state reset used by logout so protected screens unmount
+  // immediately, without waiting for SecureStore or the server response.
+  const clearSession = () => {
+    setUserState(null);
+    setIsSessionExpired(true);
+    setIsLoading(false);
+
+    void Promise.all([userStorage.clearAll(), tokenStorage.clearTokens()]).catch((error) => {
+      console.error('Failed to clear local session', error);
+    });
+  };
+
   // Helper to partially update user state (optimistic updates)
   const updateUser = async (updates: Partial<User>) => {
     setUserState((prev) => {
@@ -162,6 +175,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       value={{
         user,
         setUser,
+        clearSession,
         updateUser,
         isLoading,
         setIsLoading,
