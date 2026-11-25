@@ -66,8 +66,8 @@ export const LockScreen: React.FC<LockScreenProps> = ({ onUnlock }) => {
   useEffect(() => {
     if (activeMode !== 'passcode') return;
 
-    const frame = requestAnimationFrame(() => passcodeRef.current?.focus());
-    return () => cancelAnimationFrame(frame);
+    const focusTimer = setTimeout(() => passcodeRef.current?.focus(), 150);
+    return () => clearTimeout(focusTimer);
   }, [activeMode]);
 
   const handleLogout = useCallback(() => {
@@ -175,7 +175,7 @@ export const LockScreen: React.FC<LockScreenProps> = ({ onUnlock }) => {
 
           <ScrollView
             contentContainerStyle={styles.scrollContent}
-            keyboardShouldPersistTaps="handled"
+            keyboardShouldPersistTaps="always"
             showsVerticalScrollIndicator={false}
           >
             {/* Center Main Card */}
@@ -395,7 +395,6 @@ export const LockScreen: React.FC<LockScreenProps> = ({ onUnlock }) => {
                     <TextInput
                       ref={passcodeRef}
                       style={styles.hiddenInput}
-                      pointerEvents="none"
                       keyboardType="number-pad"
                       maxLength={PASSCODE_LENGTH}
                       value={passcode}
@@ -405,7 +404,9 @@ export const LockScreen: React.FC<LockScreenProps> = ({ onUnlock }) => {
                         setVerificationError(null);
                       }}
                       editable={!isVerifyingPasscode}
+                      autoFocus
                       caretHidden={true}
+                      selectionColor="transparent"
                       onSubmitEditing={() => void handlePasscodeSubmit()}
                       returnKeyType="done"
                     />
@@ -697,9 +698,10 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 0,
     left: 0,
-    width: 1,
-    height: 1,
+    right: 0,
+    bottom: 0,
     opacity: 0.01,
+    color: 'transparent',
   },
   toggleRow: {
     marginBottom: 20,
