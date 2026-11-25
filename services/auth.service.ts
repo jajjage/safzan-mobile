@@ -48,11 +48,13 @@ export const authService = {
   // Logout user
   logout: async (): Promise<void> => {
     try {
-      await apiClient.post("/auth/logout");
+      await apiClient.post("/auth/logout", undefined, { timeout: 5000 });
     } catch (e) {
       // Ignore logout errors
+    } finally {
+      // A server-side logout must never prevent the device from logging out.
+      await tokenStorage.clearTokens();
     }
-    await tokenStorage.clearTokens();
   },
 
   // Get current user profile - this determines if user is authenticated

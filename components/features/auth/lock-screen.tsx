@@ -57,8 +57,23 @@ export const LockScreen: React.FC<LockScreenProps> = ({ onUnlock }) => {
   const openPasscode = useCallback(() => {
     setActiveMode('passcode');
     setVerificationError(null);
-    requestAnimationFrame(() => passcodeRef.current?.focus());
   }, [setVerificationError]);
+
+  // Focus only after the passcode input has mounted. Focusing from the
+  // button handler can race the conditional render and force a second tap.
+  useEffect(() => {
+    if (activeMode !== 'passcode') return;
+
+    const frame = requestAnimationFrame(() => passcodeRef.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [activeMode]);
+
+  const handleLogout = useCallback(() => {
+    // Remove the overlay immediately. Otherwise the auth state can be cleared
+    // while the soft-lock screen remains mounted above the login screen.
+    onUnlock();
+    logoutMutation.mutate();
+  }, [logoutMutation, onUnlock]);
 
   const handleTriggerBiometric = useCallback(async () => {
     setActiveMode('biometric');
@@ -133,10 +148,11 @@ export const LockScreen: React.FC<LockScreenProps> = ({ onUnlock }) => {
             </View>
 
             <Pressable
-              onPress={() => logoutMutation.mutate()}
+              onPress={handleLogout}
+              disabled={logoutMutation.isPending}
               style={({ pressed }) => [
                 styles.logoutButton,
-                { opacity: pressed ? 0.7 : 1 },
+                { opacity: pressed || logoutMutation.isPending ? 0.7 : 1 },
               ]}
             >
               <LogOut size={16} color={colors.mutedForeground} />
@@ -219,11 +235,7 @@ export const LockScreen: React.FC<LockScreenProps> = ({ onUnlock }) => {
                 </Pressable>
 
                 <Pressable
-                  onPress={() => {
-                    setActiveMode('passcode');
-                    setVerificationError(null);
-                    setTimeout(() => passcodeRef.current?.focus(), 100);
-                  }}
+                  onPress={openPasscode}
                   style={[
                     styles.segmentTab,
                     activeMode === 'passcode' && [
@@ -372,6 +384,7 @@ export const LockScreen: React.FC<LockScreenProps> = ({ onUnlock }) => {
                     <TextInput
                       ref={passcodeRef}
                       style={styles.hiddenInput}
+                      pointerEvents="none"
                       keyboardType="number-pad"
                       maxLength={PASSCODE_LENGTH}
                       value={passcode}
@@ -381,7 +394,6 @@ export const LockScreen: React.FC<LockScreenProps> = ({ onUnlock }) => {
                         setVerificationError(null);
                       }}
                       editable={!isVerifyingPasscode}
-                      autoFocus={true}
                       caretHidden={true}
                       onSubmitEditing={handlePasscodeSubmit}
                       returnKeyType="done"
@@ -674,9 +686,9 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 0,
     left: 0,
-    right: 0,
-    bottom: 0,
-    opacity: 0,
+    width: 1,
+    height: 1,
+    opacity: 0.01,
   },
   toggleRow: {
     marginBottom: 20,

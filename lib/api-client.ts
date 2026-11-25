@@ -3,6 +3,7 @@ import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from "ax
 import { tokenStorage, userStorage } from "./secure-store";
 
 const BASE_URL = process.env.EXPO_PUBLIC_AUTH_URL || "http://10.152.118.138:3000/api/v1";
+const REQUEST_TIMEOUT_MS = 15000;
 
 /**
  * Session expiry callback - set by AuthContext
@@ -21,6 +22,7 @@ export const clearSessionExpiredCallback = () => {
 const apiClient: AxiosInstance = axios.create({
   baseURL: BASE_URL,
   headers: { "Content-Type": "application/json" },
+  timeout: REQUEST_TIMEOUT_MS,
 });
 
 const getErrorMessage = (error: unknown): string => {
@@ -140,6 +142,8 @@ apiClient.interceptors.response.use(
 
         const response = await axios.post(`${BASE_URL}/mobile/auth/refresh`, {
           refreshToken,
+        }, {
+          timeout: REQUEST_TIMEOUT_MS,
         });
         
         console.log("[api-client] Token refresh successful, response:", response.data);

@@ -284,13 +284,9 @@ export function useLogout() {
 
   return useMutation({
     mutationFn: authService.logout,
-    onSuccess: () => {
-      setUser(null);
-      queryClient.clear();
-      router.replace("/(auth)/login");
-    },
-    onError: () => {
-      // Force logout even on error
+    // Logout is a local state transition first. The server request is best
+    // effort and must not leave the user staring at an unresponsive screen.
+    onMutate: () => {
       setUser(null);
       queryClient.clear();
       router.replace("/(auth)/login");
