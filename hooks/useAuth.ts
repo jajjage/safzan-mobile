@@ -45,6 +45,10 @@ const shouldExpireSessionFromProfileError = (error: AxiosError<any>) => {
     return message.includes("user not found") || message.includes("account not found") || message.includes("user deleted");
   }
 
+  if (status === 400) {
+    return message.includes("refresh token") && (message.includes("invalid") || message.includes("expired"));
+  }
+
   return false;
 };
 
@@ -193,7 +197,7 @@ export function useAuth() {
     isSessionExpired,
     // Never block the auth routes on the profile request. Cached users render
     // immediately, while missing/invalid sessions fall through to login.
-    isLoading: hasToken === null || isLoading,
+    isLoading: hasToken === null || isLoading || (query.isLoading && !user),
     isError: query.isError,
     refetch: query.refetch,
     isLocalBiometricSetup,

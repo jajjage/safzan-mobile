@@ -68,6 +68,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setUserState(storedUser);
         }
 
+        // Cached identity is enough to render the app shell. Profile refresh
+        // is best-effort and must never keep the boot UI blocked.
+        setIsLoading(false);
+
       } catch (error) {
         console.error("Failed to load user from storage", error);
         setUserState(null);
@@ -164,10 +168,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const markSessionAsExpired = async () => {
     console.log("[AuthContext] Session marked as expired");
     setIsSessionExpired(true);
-    
-    // Clear tokens but keep user role for redirect purposes
-    await tokenStorage.clearTokens();
-    await userStorage.clearUser();
+    setUserState(null);
+    setIsLoading(false);
+    await Promise.all([tokenStorage.clearTokens(), userStorage.clearAll()]);
   };
 
   return (

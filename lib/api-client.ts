@@ -73,6 +73,12 @@ const looksLikeAuthSessionFailure = (error: unknown): boolean => {
     );
   }
 
+  // The refresh middleware currently reports an invalid/expired refresh
+  // token as HTTP 400. Treat that explicit backend response as terminal.
+  if (status === 400) {
+    return message.includes("refresh token") && (message.includes("invalid") || message.includes("expired"));
+  }
+
   if (status === 404) {
     return message.includes("user not found") || message.includes("account not found") || message.includes("user deleted");
   }
@@ -122,6 +128,7 @@ apiClient.interceptors.response.use(
 
     if (error.response?.status === 401 && originalRequest && !originalRequest._retry) {
       if (isRefreshing) {
+        originalRequest._retry = true;
         return new Promise((resolve, reject) => {
           failedQueue.push({ resolve, reject });
         }).then(() => apiClient(originalRequest));
@@ -194,7 +201,7 @@ apiClient.interceptors.response.use(
         processQueue(refreshError);
         isRefreshing = false;
 
-        if (looksLikeAuthSessionFailure(refreshError)) {
+        if (looksLikeAuthSessionFailure(refreshError) || (refreshError instanceof Error && refreshError.message === "No refresh token available")) {
           await expireSession("refresh-token-invalid");
         } else if (isNetworkOrTemporaryError(refreshError)) {
           console.warn("[api-client] Refresh failed due to temporary/network issue; preserving session");
