@@ -10,8 +10,8 @@ export function useDashboardAnnouncement() {
       const response = await announcementService.getDashboardAnnouncement();
       return response.data || null;
     },
-    staleTime: 2 * 60 * 1000,
-    refetchOnMount: false,
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 }
 

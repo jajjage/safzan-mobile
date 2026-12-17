@@ -1,5 +1,6 @@
 // components/dashboard/index.ts
 export { BalanceCard } from "./BalanceCard";
+export { DashboardAnnouncementBanner } from "./DashboardAnnouncementBanner";
 export { DashboardAnnouncementModal } from "./DashboardAnnouncementModal";
 export { HeaderBar } from "./HeaderBar";
 export { NotificationBanner } from "./NotificationBanner";
